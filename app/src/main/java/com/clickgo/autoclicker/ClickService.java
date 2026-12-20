@@ -113,7 +113,7 @@ public class ClickService extends AccessibilityService {
 
             Button btnPlay = new Button(this);
             btnPlay.setText("PLAY");
-                        btnPlay.setOnClickListener(v -> {
+            btnPlay.setOnClickListener(v -> {
                 if (!isClicking) {
                     isClicking = true;
                     btnPlay.setText("STOP");
