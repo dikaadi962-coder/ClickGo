@@ -17,6 +17,7 @@ import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 public class ClickService extends AccessibilityService {
     public static ClickService instance;
@@ -36,6 +37,7 @@ public class ClickService extends AccessibilityService {
         super.onServiceConnected();
         instance = this;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        Toast.makeText(this, "ClickGo Aksesibilitas Aktif!", Toast.LENGTH_SHORT).show();
     }
 
     @Override
@@ -46,119 +48,128 @@ public class ClickService extends AccessibilityService {
 
     public void showOverlay(long intervalMs) {
         this.clickInterval = Math.max(50, intervalMs);
+        if (windowManager == null) {
+            windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        }
         if (targetView != null || controlView != null) {
+            Toast.makeText(this, "Tombol melayang sudah tampil", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-                : WindowManager.LayoutParams.TYPE_PHONE;
+        try {
+            int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE;
 
-        // --- 1. Lingkaran Target Klik ---
-        TextView target = new TextView(this);
-        target.setText("+");
-        target.setTextColor(Color.WHITE);
-        target.setTextSize(20);
-        target.setGravity(Gravity.CENTER);
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(Color.parseColor("#8800BFFF"));
-        circle.setStroke(4, Color.WHITE);
-        target.setBackground(circle);
-        targetView = target;
+            // --- 1. Lingkaran Target Klik ---
+            TextView target = new TextView(this);
+            target.setText("+");
+            target.setTextColor(Color.WHITE);
+            target.setTextSize(22);
+            target.setGravity(Gravity.CENTER);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(Color.parseColor("#AA007BFF"));
+            circle.setStroke(5, Color.WHITE);
+            target.setBackground(circle);
+            targetView = target;
 
-        targetParams = new WindowManager.LayoutParams(
-                120, 120, layoutFlag,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.TRANSLUCENT);
-        targetParams.gravity = Gravity.TOP | Gravity.START;
-        targetParams.x = 300;
-        targetParams.y = 600;
+            targetParams = new WindowManager.LayoutParams(
+                    130, 130, layoutFlag,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT);
+            targetParams.gravity = Gravity.TOP | Gravity.START;
+            targetParams.x = 300;
+            targetParams.y = 700;
 
-        targetView.setOnTouchListener(new View.OnTouchListener() {
-            private int initialX, initialY;
-            private float initialTouchX, initialTouchY;
+            targetView.setOnTouchListener(new View.OnTouchListener() {
+                private int initialX, initialY;
+                private float initialTouchX, initialTouchY;
 
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                        initialX = targetParams.x;
-                        initialY = targetParams.y;
-                        initialTouchX = event.getRawX();
-                        initialTouchY = event.getRawY();
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        targetParams.x = initialX + (int) (event.getRawX() - initialTouchX);
-                        targetParams.y = initialY + (int) (event.getRawY() - initialTouchY);
-                        windowManager.updateViewLayout(targetView, targetParams);
-                        return true;
+                @Override
+                public boolean onTouch(View v, MotionEvent event) {
+                    switch (event.getAction()) {
+                        case MotionEvent.ACTION_DOWN:
+                            initialX = targetParams.x;
+                            initialY = targetParams.y;
+                            initialTouchX = event.getRawX();
+                            initialTouchY = event.getRawY();
+                            return true;
+                        case MotionEvent.ACTION_MOVE:
+                            targetParams.x = initialX + (int) (event.getRawX() - initialTouchX);
+                            targetParams.y = initialY + (int) (event.getRawY() - initialTouchY);
+                            windowManager.updateViewLayout(targetView, targetParams);
+                            return true;
+                    }
+                    return false;
                 }
-                return false;
-            }
-        });
+            });
 
-        // --- 2. Panel Tombol Kontrol (Play / Stop / Close) ---
-        controlView = new LinearLayout(this);
-        controlView.setOrientation(LinearLayout.VERTICAL);
-        controlView.setPadding(16, 16, 16, 16);
-        controlView.setBackgroundColor(Color.parseColor("#CC1E1E1E"));
+            // --- 2. Panel Tombol Kontrol ---
+            controlView = new LinearLayout(this);
+            controlView.setOrientation(LinearLayout.VERTICAL);
+            controlView.setPadding(16, 16, 16, 16);
+            controlView.setBackgroundColor(Color.parseColor("#DD1E1E1E"));
 
-        Button btnPlay = new Button(this);
-        btnPlay.setText("PLAY");
-        btnPlay.setOnClickListener(v -> {
-            if (!isClicking) {
-                isClicking = true;
-                btnPlay.setText("STOP");
-                startClicking();
-            } else {
-                isClicking = false;
-                btnPlay.setText("PLAY");
-                handler.removeCallbacks(clickRunnable);
-            }
-        });
-        controlView.addView(btnPlay);
-
-        Button btnClose = new Button(this);
-        btnClose.setText("TUTUP");
-        btnClose.setOnClickListener(v -> hideOverlay());
-        controlView.addView(btnClose);
-
-        controlParams = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                layoutFlag,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.TRANSLUCENT);
-        controlParams.gravity = Gravity.TOP | Gravity.START;
-        controlParams.x = 50;
-        controlParams.y = 300;
-
-        controlView.setOnTouchListener(new View.OnTouchListener() {
-            private int initialX, initialY;
-            private float initialTouchX, initialTouchY;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                        initialX = controlParams.x;
-                        initialY = controlParams.y;
-                        initialTouchX = event.getRawX();
-                        initialTouchY = event.getRawY();
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        controlParams.x = initialX + (int) (event.getRawX() - initialTouchX);
-                        controlParams.y = initialY + (int) (event.getRawY() - initialTouchY);
-                        windowManager.updateViewLayout(controlView, controlParams);
-                        return true;
+            Button btnPlay = new Button(this);
+            btnPlay.setText("PLAY");
+            btnPlay.setOnClickListener(v -> {
+                if (!isClicking) {
+                    isClicking = true;
+                    btnPlay.setText("STOP");
+                    startClicking();
+                } else {
+                    isClicking = false;
+                    btnPlay.setText("PLAY");
+                    if (clickRunnable != null) handler.removeCallbacks(clickRunnable);
                 }
-                return false;
-            }
-        });
+            });
+            controlView.addView(btnPlay);
 
-        windowManager.addView(targetView, targetParams);
-        windowManager.addView(controlView, controlParams);
+            Button btnClose = new Button(this);
+            btnClose.setText("TUTUP");
+            btnClose.setOnClickListener(v -> hideOverlay());
+            controlView.addView(btnClose);
+
+            controlParams = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    layoutFlag,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                    PixelFormat.TRANSLUCENT);
+            controlParams.gravity = Gravity.TOP | Gravity.START;
+            controlParams.x = 40;
+            controlParams.y = 350;
+
+            controlView.setOnTouchListener(new View.OnTouchListener() {
+                private int initialX, initialY;
+                private float initialTouchX, initialTouchY;
+
+                @Override
+                public boolean onTouch(View v, MotionEvent event) {
+                    switch (event.getAction()) {
+                        case MotionEvent.ACTION_DOWN:
+                            initialX = controlParams.x;
+                            initialY = controlParams.y;
+                            initialTouchX = event.getRawX();
+                            initialTouchY = event.getRawY();
+                            return true;
+                        case MotionEvent.ACTION_MOVE:
+                            controlParams.x = initialX + (int) (event.getRawX() - initialTouchX);
+                            controlParams.y = initialY + (int) (event.getRawY() - initialTouchY);
+                            windowManager.updateViewLayout(controlView, controlParams);
+                            return true;
+                    }
+                    return false;
+                }
+            });
+
+            windowManager.addView(targetView, targetParams);
+            windowManager.addView(controlView, controlParams);
+            Toast.makeText(this, "Tombol melayang aktif!", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Gagal tampil overlay: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void startClicking() {
@@ -182,7 +193,7 @@ public class ClickService extends AccessibilityService {
         Path path = new Path();
         path.moveTo(x, y);
         GestureDescription.Builder builder = new GestureDescription.Builder();
-        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 30));
+        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 50));
         dispatchGesture(builder.build(), null, null);
     }
 
@@ -190,11 +201,11 @@ public class ClickService extends AccessibilityService {
         isClicking = false;
         if (clickRunnable != null) handler.removeCallbacks(clickRunnable);
         if (targetView != null) {
-            windowManager.removeView(targetView);
+            try { windowManager.removeView(targetView); } catch (Exception ignored) {}
             targetView = null;
         }
         if (controlView != null) {
-            windowManager.removeView(controlView);
+            try { windowManager.removeView(controlView); } catch (Exception ignored) {}
             controlView = null;
         }
     }
