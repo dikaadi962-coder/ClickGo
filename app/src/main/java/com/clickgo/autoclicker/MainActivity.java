@@ -1,63 +1,129 @@
 package com.clickgo.autoclicker;
 
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.Gravity;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 public class MainActivity extends AppCompatActivity {
+    private TextView tvStatus;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(60, 120, 60, 60);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#0F172A"));
+        root.setPadding(50, 100, 50, 50);
 
         TextView title = new TextView(this);
-        title.setText("ClickGo - Auto Clicker");
-        title.setTextSize(26);
-        title.setPadding(0, 0, 0, 40);
-        layout.addView(title);
+        title.setText("ClickGo");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(32);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, 0, 0, 10);
+        root.addView(title);
 
-        Button btnAccess = new Button(this);
-        btnAccess.setText("1. Aktifkan Aksesibilitas ClickGo");
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Auto Clicker Tunggal & Custom");
+        subtitle.setTextColor(Color.parseColor("#94A3B8"));
+        subtitle.setTextSize(15);
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setPadding(0, 0, 0, 40);
+        root.addView(subtitle);
+
+        tvStatus = new TextView(this);
+        tvStatus.setTextSize(14);
+        tvStatus.setGravity(Gravity.CENTER);
+        tvStatus.setPadding(24, 20, 24, 20);
+        root.addView(tvStatus);
+
+        addSpacer(root, 40);
+
+        // 1. Tombol Aksesibilitas
+        Button btnAccess = createStyledButton("1. AKTIFKAN AKSESIBILITAS", "#2563EB");
         btnAccess.setOnClickListener(v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         );
-        layout.addView(btnAccess);
+        root.addView(btnAccess);
 
-        TextView labelInterval = new TextView(this);
-        labelInterval.setText("Interval Klik (ms) - 1000 ms = 1 detik:");
-        labelInterval.setPadding(0, 40, 0, 8);
-        layout.addView(labelInterval);
+        addSpacer(root, 30);
 
-        EditText etInterval = new EditText(this);
-        etInterval.setText("500");
-        layout.addView(etInterval);
-
-        Button btnStart = new Button(this);
-        btnStart.setText("2. Tampilkan Tombol Melayang");
-        btnStart.setOnClickListener(v -> {
+        // 2. Mode Auto Clicker Tunggal
+        Button btnSingle = createStyledButton("2. AUTO CLICKER TUNGGAL", "#059669");
+        btnSingle.setOnClickListener(v -> {
             if (ClickService.instance == null) {
-                Toast.makeText(this, "Aktifkan Aksesibilitas ClickGo terlebih dahulu!", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Aktifkan Aksesibilitas ClickGo dulu!", Toast.LENGTH_LONG).show();
                 return;
             }
-            long interval = 500;
-            try {
-                interval = Long.parseLong(etInterval.getText().toString().trim());
-            } catch (Exception ignored) {}
-
-            ClickService.instance.showOverlay(interval);
+            ClickService.instance.showSingleMode();
             moveTaskToBack(true);
         });
-        layout.addView(btnStart);
+        root.addView(btnSingle);
 
-        setContentView(layout);
+        addSpacer(root, 30);
+
+        // 3. Mode Auto Clicker Custom (Multi-Titik)
+        Button btnCustom = createStyledButton("3. AUTO CLICKER CUSTOM", "#7C3AED");
+        btnCustom.setOnClickListener(v -> {
+            if (ClickService.instance == null) {
+                Toast.makeText(this, "Aktifkan Aksesibilitas ClickGo dulu!", Toast.LENGTH_LONG).show();
+                return;
+            }
+            ClickService.instance.showCustomMode();
+            moveTaskToBack(true);
+        });
+        root.addView(btnCustom);
+
+        setContentView(root);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateStatus();
+    }
+
+    private void updateStatus() {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(24);
+        if (ClickService.instance != null) {
+            tvStatus.setText("Status Aksesibilitas: AKTIF");
+            tvStatus.setTextColor(Color.parseColor("#4ADE80"));
+            bg.setColor(Color.parseColor("#14532D"));
+        } else {
+            tvStatus.setText("Status Aksesibilitas: BELUM AKTIF");
+            tvStatus.setTextColor(Color.parseColor("#FCA5A5"));
+            bg.setColor(Color.parseColor("#7F1D1D"));
+        }
+        tvStatus.setBackground(bg);
+    }
+
+    private Button createStyledButton(String text, String hexColor) {
+        Button btn = new Button(this);
+        btn.setText(text);
+        btn.setTextColor(Color.WHITE);
+        btn.setTextSize(15);
+        btn.setAllCaps(false);
+        btn.setPadding(30, 36, 30, 36);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor(hexColor));
+        bg.setCornerRadius(28);
+        btn.setBackground(bg);
+        return btn;
+    }
+
+    private void addSpacer(LinearLayout parent, int heightPx) {
+        TextView space = new TextView(this);
+        space.setHeight(heightPx);
+        parent.addView(space);
     }
 }
