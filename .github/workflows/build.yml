@@ -23,6 +23,11 @@ jobs:
         with:
           gradle-version: '8.4'
 
+      - name: Inject Logo as App Icon
+        run: |
+          mkdir -p app/src/main/res/mipmap
+          cp icon.png app/src/main/res/mipmap/ic_launcher.png
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
