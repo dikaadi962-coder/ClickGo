@@ -117,19 +117,23 @@ public class ClickService extends AccessibilityService {
                 if (!isClicking) {
                     isClicking = true;
                     btnPlay.setText("STOP");
+                    // Bikin lingkaran target TEMBUS SENTUHAN saat PLAY
+                    if (targetView != null) {
+                        targetParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                        windowManager.updateViewLayout(targetView, targetParams);
+                    }
                     startClicking();
                 } else {
                     isClicking = false;
                     btnPlay.setText("PLAY");
                     if (clickRunnable != null) handler.removeCallbacks(clickRunnable);
-                    // Kembalikan agar lingkaran target bisa digeser lagi
+                    // Kembalikan agar lingkaran target bisa digeser lagi saat STOP
                     if (targetView != null) {
                         targetParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
                         windowManager.updateViewLayout(targetView, targetParams);
                     }
                 }
             });
-
             controlView.addView(btnPlay);
 
             Button btnClose = new Button(this);
@@ -178,7 +182,7 @@ public class ClickService extends AccessibilityService {
         }
     }
 
-        private void startClicking() {
+    private void startClicking() {
         clickRunnable = new Runnable() {
             @Override
             public void run() {
@@ -187,11 +191,6 @@ public class ClickService extends AccessibilityService {
                     targetView.getLocationOnScreen(loc);
                     float x = loc[0] + (targetView.getWidth() / 2f);
                     float y = loc[1] + (targetView.getHeight() / 2f);
-
-                    // Bikin lingkaran target TEMBUS SENTUHAN sementara saat klik berlangsung
-                    targetParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-                    windowManager.updateViewLayout(targetView, targetParams);
-
                     performClick(x, y);
                     handler.postDelayed(this, clickInterval);
                 }
@@ -206,6 +205,19 @@ public class ClickService extends AccessibilityService {
         GestureDescription.Builder builder = new GestureDescription.Builder();
         builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 50));
         dispatchGesture(builder.build(), null, null);
+    }
+
+    public void hideOverlay() {
+        isClicking = false;
+        if (clickRunnable != null) handler.removeCallbacks(clickRunnable);
+        if (targetView != null) {
+            try { windowManager.removeView(targetView); } catch (Exception ignored) {}
+            targetView = null;
+        }
+        if (controlView != null) {
+            try { windowManager.removeView(controlView); } catch (Exception ignored) {}
+            controlView = null;
+        }
     }
 
     @Override
