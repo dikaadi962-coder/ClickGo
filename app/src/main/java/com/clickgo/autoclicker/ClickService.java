@@ -113,7 +113,7 @@ public class ClickService extends AccessibilityService {
 
             Button btnPlay = new Button(this);
             btnPlay.setText("PLAY");
-            btnPlay.setOnClickListener(v -> {
+                        btnPlay.setOnClickListener(v -> {
                 if (!isClicking) {
                     isClicking = true;
                     btnPlay.setText("STOP");
@@ -122,8 +122,14 @@ public class ClickService extends AccessibilityService {
                     isClicking = false;
                     btnPlay.setText("PLAY");
                     if (clickRunnable != null) handler.removeCallbacks(clickRunnable);
+                    // Kembalikan agar lingkaran target bisa digeser lagi
+                    if (targetView != null) {
+                        targetParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                        windowManager.updateViewLayout(targetView, targetParams);
+                    }
                 }
             });
+
             controlView.addView(btnPlay);
 
             Button btnClose = new Button(this);
