@@ -32,23 +32,43 @@ public class ClickService extends AccessibilityService {
     private WindowManager.LayoutParams controlParams;
     private Button btnPlayStop;
 
-    private final List<TargetNode> targetNodes = new ArrayList<>();
+    private final List<ActionNode> actionNodes = new ArrayList<>();
     private boolean isClicking = false;
     private boolean isCustomMode = false;
     private int currentStepIndex = 0;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private Runnable clickRunnable;
+    private Runnable actionRunnable;
 
-    private static class TargetNode {
-        View view;
-        WindowManager.LayoutParams params;
+    private static class ActionNode {
+        boolean isSwipe;
+        View startView;
+        WindowManager.LayoutParams startParams;
+        View endView; // Hanya dipakai jika isSwipe == true
+        WindowManager.LayoutParams endParams;
         long delayMs;
+        long durationMs;
 
-        TargetNode(View view, WindowManager.LayoutParams params, long delayMs) {
-            this.view = view;
-            this.params = params;
+        // Constructor untuk Klik biasa
+        ActionNode(View view, WindowManager.LayoutParams params, long delayMs) {
+            this.isSwipe = false;
+            this.startView = view;
+            this.startParams = params;
             this.delayMs = delayMs;
+            this.durationMs = 40;
+        }
+
+        // Constructor untuk Swipe
+        ActionNode(View startView, WindowManager.LayoutParams startParams,
+                   View endView, WindowManager.LayoutParams endParams,
+                   long delayMs, long durationMs) {
+            this.isSwipe = true;
+            this.startView = startView;
+            this.startParams = startParams;
+            this.endView = endView;
+            this.endParams = endParams;
+            this.delayMs = delayMs;
+            this.durationMs = durationMs;
         }
     }
 
@@ -72,21 +92,19 @@ public class ClickService extends AccessibilityService {
                 : WindowManager.LayoutParams.TYPE_PHONE;
     }
 
-    // --- MODE 1: AUTO CLICKER TUNGGAL ---
     public void showSingleMode() {
         hideAll();
         isCustomMode = false;
         buildControlPanel(false);
-        addTargetNode(500);
+        addClickNode(500);
         Toast.makeText(this, "Mode Tunggal aktif", Toast.LENGTH_SHORT).show();
     }
 
-    // --- MODE 2: AUTO CLICKER CUSTOM (MULTI-TITIK) ---
     public void showCustomMode() {
         hideAll();
         isCustomMode = true;
         buildControlPanel(true);
-        addTargetNode(500);
+        addClickNode(500);
         Toast.makeText(this, "Mode Custom aktif. Ketuk lingkaran untuk atur waktu.", Toast.LENGTH_SHORT).show();
     }
 
@@ -104,7 +122,6 @@ public class ClickService extends AccessibilityService {
         panelBg.setStroke(2, Color.parseColor("#334155"));
         controlView.setBackground(panelBg);
 
-        // Indikator geser (handle) di bagian atas panel
         TextView handle = new TextView(this);
         handle.setText("⋮⋮ ClickGo");
         handle.setTextColor(Color.parseColor("#94A3B8"));
@@ -113,44 +130,50 @@ public class ClickService extends AccessibilityService {
         handle.setPadding(8, 4, 8, 8);
         controlView.addView(handle);
 
-        // Tombol PLAY / STOP
         btnPlayStop = createPanelButton("▶ PLAY", "#16A34A");
-        btnPlayStop.setOnClickListener(v -> toggleClicking());
+        btnPlayStop.setOnClickListener(v -> toggleRunning());
         controlView.addView(btnPlayStop);
 
         if (!custom) {
-            // Mode Tunggal: Atur Waktu
             Button btnTime = createPanelButton("⏱ WAKTU", "#2563EB");
             btnTime.setOnClickListener(v -> {
-                if (!targetNodes.isEmpty()) {
-                    showDelayDialog(targetNodes.get(0), 1);
+                if (!actionNodes.isEmpty()) {
+                    showConfigDialog(actionNodes.get(0), 1);
                 }
             });
             controlView.addView(btnTime);
         } else {
-            // Mode Custom: Tambah (+) & Kurangi (-)
-            Button btnAdd = createPanelButton("＋ TAMBAH", "#2563EB");
+            Button btnAdd = createPanelButton("＋ KLIK", "#2563EB");
             btnAdd.setOnClickListener(v -> {
                 if (isClicking) {
-                    Toast.makeText(this, "Tekan STOP dulu sebelum menambah titik", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Tekan STOP dulu", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                addTargetNode(500);
+                addClickNode(500);
             });
             controlView.addView(btnAdd);
+
+            Button btnSwipe = createPanelButton("↕ SWIPE", "#0891B2");
+            btnSwipe.setOnClickListener(v -> {
+                if (isClicking) {
+                    Toast.makeText(this, "Tekan STOP dulu", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                addSwipeNode(600, 300);
+            });
+            controlView.addView(btnSwipe);
 
             Button btnRemove = createPanelButton("－ KURANGI", "#D97706");
             btnRemove.setOnClickListener(v -> {
                 if (isClicking) {
-                    Toast.makeText(this, "Tekan STOP dulu sebelum mengurangi titik", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Tekan STOP dulu", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                removeLastTargetNode();
+                removeLastNode();
             });
             controlView.addView(btnRemove);
         }
 
-        // Tombol TUTUP
         Button btnClose = createPanelButton("✕ TUTUP", "#DC2626");
         btnClose.setOnClickListener(v -> hideAll());
         controlView.addView(btnClose);
@@ -163,9 +186,8 @@ public class ClickService extends AccessibilityService {
                 PixelFormat.TRANSLUCENT);
         controlParams.gravity = Gravity.TOP | Gravity.START;
         controlParams.x = 30;
-        controlParams.y = 320;
+        controlParams.y = 300;
 
-        // Agar panel kontrol bisa digeser-geser lewat handle
         View.OnTouchListener dragPanel = new View.OnTouchListener() {
             private int initialX, initialY;
             private float initialTouchX, initialTouchY;
@@ -209,39 +231,73 @@ public class ClickService extends AccessibilityService {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 6, 0, 6);
+        lp.setMargins(0, 5, 0, 5);
         btn.setLayoutParams(lp);
         return btn;
     }
 
-    private void addTargetNode(long delayMs) {
-        int index = targetNodes.size() + 1;
+    private TextView createCircleView(String text, String colorHex) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(15);
+        tv.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(Color.parseColor(colorHex));
+        bg.setStroke(4, Color.WHITE);
+        tv.setBackground(bg);
+        return tv;
+    }
 
-        TextView circleView = new TextView(this);
-        circleView.setText(isCustomMode ? String.valueOf(index) : "+");
-        circleView.setTextColor(Color.WHITE);
-        circleView.setTextSize(18);
-        circleView.setGravity(Gravity.CENTER);
-
-        GradientDrawable circleBg = new GradientDrawable();
-        circleBg.setShape(GradientDrawable.OVAL);
-        circleBg.setColor(Color.parseColor(isCustomMode ? "#CC7C3AED" : "#CC007BFF"));
-        circleBg.setStroke(4, Color.WHITE);
-        circleView.setBackground(circleBg);
-
+    private WindowManager.LayoutParams createNodeParams(int x, int y) {
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                120, 120,
+                115, 115,
                 getOverlayFlag(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = 300 + ((index - 1) * 45);
-        params.y = 650 + ((index - 1) * 45);
+        params.x = x;
+        params.y = y;
+        return params;
+    }
 
-        TargetNode node = new TargetNode(circleView, params, delayMs);
+    private void addClickNode(long delayMs) {
+        int index = actionNodes.size() + 1;
+        TextView circle = createCircleView(
+                isCustomMode ? String.valueOf(index) : "+",
+                isCustomMode ? "#CC7C3AED" : "#CC007BFF"
+        );
+        WindowManager.LayoutParams params = createNodeParams(
+                300 + ((index - 1) * 40),
+                650 + ((index - 1) * 40)
+        );
+        ActionNode node = new ActionNode(circle, params, delayMs);
+        attachDragAndTap(circle, params, node, true);
+        actionNodes.add(node);
+        windowManager.addView(circle, params);
+    }
 
-        // Bisa DIGESER (drag) dan DIKETUK (tap) untuk atur waktu
-        circleView.setOnTouchListener(new View.OnTouchListener() {
+    private void addSwipeNode(long delayMs, long durationMs) {
+        int index = actionNodes.size() + 1;
+        TextView startCircle = createCircleView("S" + index, "#CC0891B2");
+        TextView endCircle = createCircleView("E" + index, "#CC06B6D4");
+
+        WindowManager.LayoutParams startParams = createNodeParams(350, 950);
+        WindowManager.LayoutParams endParams = createNodeParams(350, 450);
+
+        ActionNode node = new ActionNode(startCircle, startParams, endCircle, endParams, delayMs, durationMs);
+        attachDragAndTap(startCircle, startParams, node, true);
+        attachDragAndTap(endCircle, endParams, node, false);
+
+        actionNodes.add(node);
+        windowManager.addView(startCircle, startParams);
+        windowManager.addView(endCircle, endParams);
+        Toast.makeText(this, "Swipe ditambahkan: geser S" + index + " (awal) ke E" + index + " (akhir)", Toast.LENGTH_SHORT).show();
+    }
+
+    private void attachDragAndTap(View view, WindowManager.LayoutParams params, ActionNode node, boolean openDialogOnTap) {
+        view.setOnTouchListener(new View.OnTouchListener() {
             private int initialX, initialY;
             private float initialTouchX, initialTouchY;
             private boolean isMoved = false;
@@ -260,59 +316,97 @@ public class ClickService extends AccessibilityService {
                     case MotionEvent.ACTION_MOVE:
                         int dx = (int) (event.getRawX() - initialTouchX);
                         int dy = (int) (event.getRawY() - initialTouchY);
-                        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
-                            isMoved = true;
-                        }
+                        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) isMoved = true;
                         params.x = initialX + dx;
                         params.y = initialY + dy;
-                        windowManager.updateViewLayout(circleView, params);
+                        windowManager.updateViewLayout(view, params);
                         return true;
                     case MotionEvent.ACTION_UP:
-                        if (!isMoved) {
-                            // Ketukan singkat: buka dialog atur waktu untuk titik ini
-                            int num = targetNodes.indexOf(node) + 1;
-                            showDelayDialog(node, num);
+                        if (!isMoved && openDialogOnTap) {
+                            int num = actionNodes.indexOf(node) + 1;
+                            showConfigDialog(node, num);
                         }
                         return true;
                 }
                 return false;
             }
         });
-
-        targetNodes.add(node);
-        windowManager.addView(circleView, params);
     }
 
-    private void removeLastTargetNode() {
-        if (targetNodes.size() <= 1) {
-            Toast.makeText(this, "Minimal harus ada 1 titik klik", Toast.LENGTH_SHORT).show();
+    private void removeLastNode() {
+        if (actionNodes.size() <= 1) {
+            Toast.makeText(this, "Minimal harus ada 1 titik", Toast.LENGTH_SHORT).show();
             return;
         }
-        TargetNode last = targetNodes.remove(targetNodes.size() - 1);
-        try {
-            windowManager.removeView(last.view);
-        } catch (Exception ignored) {}
+        ActionNode last = actionNodes.remove(actionNodes.size() - 1);
+        try { windowManager.removeView(last.startView); } catch (Exception ignored) {}
+        if (last.isSwipe && last.endView != null) {
+            try { windowManager.removeView(last.endView); } catch (Exception ignored) {}
+        }
     }
 
-    private void showDelayDialog(TargetNode node, int pointNumber) {
+    private EditText createVisibleNumberInput(String value, String hint) {
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
-        input.setText(String.valueOf(node.delayMs));
-        input.setHint("Contoh: 500 (ms)");
+        input.setText(value);
+        input.setHint(hint);
+        // Fix agar angka SELALU terlihat jelas
+        input.setTextColor(Color.WHITE);
+        input.setHintTextColor(Color.parseColor("#94A3B8"));
+        input.setTextSize(16);
+        input.setPadding(24, 20, 24, 20);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#0F172A"));
+        bg.setStroke(2, Color.parseColor("#475569"));
+        bg.setCornerRadius(14);
+        input.setBackground(bg);
+        input.setSelection(value.length());
+        return input;
+    }
 
-        String title = isCustomMode
-                ? "Atur Waktu Titik #" + pointNumber + " (ms)"
-                : "Atur Waktu Klik (ms)";
+    private void showConfigDialog(ActionNode node, int pointNumber) {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(40, 24, 40, 10);
 
+        TextView lblDelay = new TextView(this);
+        lblDelay.setText("Jeda / Waktu (ms) — 1000 ms = 1 detik:");
+        lblDelay.setTextColor(Color.parseColor("#E2E8F0"));
+        lblDelay.setPadding(0, 0, 0, 10);
+        container.addView(lblDelay);
+
+        EditText etDelay = createVisibleNumberInput(String.valueOf(node.delayMs), "Contoh: 500");
+        container.addView(etDelay);
+
+        EditText etDuration = null;
+        if (node.isSwipe) {
+            TextView lblDur = new TextView(this);
+            lblDur.setText("Durasi Geser / Swipe (ms):");
+            lblDur.setTextColor(Color.parseColor("#E2E8F0"));
+            lblDur.setPadding(0, 24, 0, 10);
+            container.addView(lblDur);
+
+            etDuration = createVisibleNumberInput(String.valueOf(node.durationMs), "Contoh: 300");
+            container.addView(etDuration);
+        }
+
+        String title = node.isSwipe
+                ? "Atur Swipe #" + pointNumber
+                : (isCustomMode ? "Atur Waktu Titik #" + pointNumber : "Atur Waktu Klik");
+
+        final EditText finalEtDuration = etDuration;
         AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(title)
-                .setMessage("1000 ms = 1 detik\nMinimal: 50 ms")
-                .setView(input)
+                .setView(container)
                 .setPositiveButton("SIMPAN", (d, which) -> {
                     try {
-                        long val = Long.parseLong(input.getText().toString().trim());
+                        long val = Long.parseLong(etDelay.getText().toString().trim());
                         node.delayMs = Math.max(50, val);
-                        Toast.makeText(this, "Waktu disimpan: " + node.delayMs + " ms", Toast.LENGTH_SHORT).show();
+                        if (node.isSwipe && finalEtDuration != null) {
+                            long dur = Long.parseLong(finalEtDuration.getText().toString().trim());
+                            node.durationMs = Math.max(50, dur);
+                        }
+                        Toast.makeText(this, "Disimpan!", Toast.LENGTH_SHORT).show();
                     } catch (Exception e) {
                         Toast.makeText(this, "Masukkan angka yang valid", Toast.LENGTH_SHORT).show();
                     }
@@ -326,9 +420,9 @@ public class ClickService extends AccessibilityService {
         dialog.show();
     }
 
-    private void toggleClicking() {
+    private void toggleRunning() {
         if (!isClicking) {
-            if (targetNodes.isEmpty()) return;
+            if (actionNodes.isEmpty()) return;
             isClicking = true;
             currentStepIndex = 0;
             btnPlayStop.setText("■ STOP");
@@ -337,20 +431,23 @@ public class ClickService extends AccessibilityService {
             stopBg.setCornerRadius(16);
             btnPlayStop.setBackground(stopBg);
 
-            // Semua lingkaran target jadi TEMBUS SENTUHAN saat PLAY
-            for (TargetNode node : targetNodes) {
-                node.params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-                windowManager.updateViewLayout(node.view, node.params);
+            for (ActionNode node : actionNodes) {
+                node.startParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                windowManager.updateViewLayout(node.startView, node.startParams);
+                if (node.isSwipe && node.endView != null) {
+                    node.endParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                    windowManager.updateViewLayout(node.endView, node.endParams);
+                }
             }
-            startClickingLoop();
+            startLoop();
         } else {
-            stopClicking();
+            stopRunning();
         }
     }
 
-    private void stopClicking() {
+    private void stopRunning() {
         isClicking = false;
-        if (clickRunnable != null) handler.removeCallbacks(clickRunnable);
+        if (actionRunnable != null) handler.removeCallbacks(actionRunnable);
         if (btnPlayStop != null) {
             btnPlayStop.setText("▶ PLAY");
             GradientDrawable playBg = new GradientDrawable();
@@ -358,63 +455,42 @@ public class ClickService extends AccessibilityService {
             playBg.setCornerRadius(16);
             btnPlayStop.setBackground(playBg);
         }
-        // Kembalikan agar semua lingkaran bisa digeser & diketuk lagi
-        for (TargetNode node : targetNodes) {
-            node.params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            try {
-                windowManager.updateViewLayout(node.view, node.params);
-            } catch (Exception ignored) {}
+        for (ActionNode node : actionNodes) {
+            node.startParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windowManager.updateViewLayout(node.startView, node.startParams); } catch (Exception ignored) {}
+            if (node.isSwipe && node.endView != null) {
+                node.endParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                try { windowManager.updateViewLayout(node.endView, node.endParams); } catch (Exception ignored) {}
+            }
         }
     }
 
-    private void startClickingLoop() {
-        clickRunnable = new Runnable() {
+    private void startLoop() {
+        actionRunnable = new Runnable() {
             @Override
             public void run() {
-                if (!isClicking || targetNodes.isEmpty()) return;
+                if (!isClicking || actionNodes.isEmpty()) return;
 
-                if (currentStepIndex >= targetNodes.size()) {
-                    currentStepIndex = 0;
+                if (currentStepIndex >= actionNodes.size()) currentStepIndex = 0;
+                ActionNode node = actionNodes.get(currentStepIndex);
+
+                int[] startLoc = new int[2];
+                node.startView.getLocationOnScreen(startLoc);
+                float sx = startLoc[0] + (node.startView.getWidth() / 2f);
+                float sy = startLoc[1] + (node.startView.getHeight() / 2f);
+
+                long waitAfter = node.delayMs;
+                if (node.isSwipe && node.endView != null) {
+                    int[] endLoc = new int[2];
+                    node.endView.getLocationOnScreen(endLoc);
+                    float ex = endLoc[0] + (node.endView.getWidth() / 2f);
+                    float ey = endLoc[1] + (node.endView.getHeight() / 2f);
+                    performSwipe(sx, sy, ex, ey, node.durationMs);
+                    waitAfter = node.delayMs + node.durationMs;
+                } else {
+                    performClick(sx, sy);
                 }
-                TargetNode node = targetNodes.get(currentStepIndex);
-                int[] loc = new int[2];
-                node.view.getLocationOnScreen(loc);
-                float x = loc[0] + (node.view.getWidth() / 2f);
-                float y = loc[1] + (node.view.getHeight() / 2f);
-                performClick(x, y);
 
-                long nextDelay = node.delayMs;
-                currentStepIndex = (currentStepIndex + 1) % targetNodes.size();
-                handler.postDelayed(this, nextDelay);
-            }
-        };
-        handler.post(clickRunnable);
-    }
-
-    private void performClick(float x, float y) {
-        Path path = new Path();
-        path.moveTo(x, y);
-        GestureDescription.Builder builder = new GestureDescription.Builder();
-        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 40));
-        dispatchGesture(builder.build(), null, null);
-    }
-
-    public void hideAll() {
-        stopClicking();
-        for (TargetNode node : targetNodes) {
-            try { windowManager.removeView(node.view); } catch (Exception ignored) {}
-        }
-        targetNodes.clear();
-        if (controlView != null) {
-            try { windowManager.removeView(controlView); } catch (Exception ignored) {}
-            controlView = null;
-        }
-    }
-
-    @Override
-    public void onDestroy() {
-        super.onDestroy();
-        hideAll();
-        instance = null;
-    }
-}
+                currentStepIndex = (currentStepIndex + 1) % actionNodes.size();
+                handler.postDelayed(this, waitAfter);
+            
