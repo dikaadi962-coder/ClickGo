@@ -494,3 +494,47 @@ public class ClickService extends AccessibilityService {
                 currentStepIndex = (currentStepIndex + 1) % actionNodes.size();
                 handler.postDelayed(this, waitAfter);
             
+            }
+        };
+        handler.post(actionRunnable);
+    }
+
+    private void performClick(float x, float y) {
+        Path path = new Path();
+        path.moveTo(x, y);
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 40));
+        dispatchGesture(builder.build(), null, null);
+    }
+
+    private void performSwipe(float x1, float y1, float x2, float y2, long duration) {
+        Path path = new Path();
+        path.moveTo(x1, y1);
+        path.lineTo(x2, y2);
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, duration));
+        dispatchGesture(builder.build(), null, null);
+    }
+
+    public void hideAll() {
+        stopRunning();
+        for (ActionNode node : actionNodes) {
+            try { windowManager.removeView(node.startView); } catch (Exception ignored) {}
+            if (node.isSwipe && node.endView != null) {
+                try { windowManager.removeView(node.endView); } catch (Exception ignored) {}
+            }
+        }
+        actionNodes.clear();
+        if (controlView != null) {
+            try { windowManager.removeView(controlView); } catch (Exception ignored) {}
+            controlView = null;
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        hideAll();
+        instance = null;
+    }
+}
