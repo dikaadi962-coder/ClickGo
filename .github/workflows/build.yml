@@ -30,6 +30,19 @@ jobs:
           mkdir -p app
           echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > app/release.jks
 
+      - name: Ensure Launcher Icons Exist
+        run: |
+          SRC="icon.png"
+          [ -f "$SRC" ] || SRC="app/icon.png"
+          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+            mkdir -p "app/src/main/res/$dir"
+            if [ -f "$SRC" ]; then
+              cp "$SRC" "app/src/main/res/$dir/ic_launcher.png"
+              cp "$SRC" "app/src/main/res/$dir/ic_launcher_round.png"
+            fi
+          done
+
+
       - name: Build Release APK
         env:
           CLICKGO_STORE_FILE: release.jks
