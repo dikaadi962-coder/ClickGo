@@ -3,21 +3,42 @@ plugins {
 }
 
 android {
-    namespace 'com.clickgo.autoclicker'
+    namespace 'com.clickgo.app'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.clickgo.autoclicker"
+        applicationId "com.clickgo.app"
         minSdk 24
         targetSdk 34
         versionCode 1
         versionName "1.0"
     }
+
+    signingConfigs {
+        release {
+            def storeFilePath = System.getenv("CLICKGO_STORE_FILE")
+            if (storeFilePath != null && !storeFilePath.isEmpty()) {
+                storeFile file(storeFilePath)
+                storePassword System.getenv("CLICKGO_STORE_PASSWORD")
+                keyAlias System.getenv("CLICKGO_KEY_ALIAS")
+                keyPassword System.getenv("CLICKGO_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            minifyEnabled false
         }
     }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
